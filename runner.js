@@ -118,8 +118,11 @@ import jedi
 }
 
 async function boot() {
+  const runtime = new URL("./pyodide/", self.location.href);
   py = await loadPyodide({
-    indexURL: new URL("./pyodide/", self.location.href).href,
+    indexURL: runtime.href,
+    // Serve the standard library as a runtime asset to avoid ZIP download interception.
+    stdLibURL: new URL("python_stdlib.bin", runtime).href,
     stdout: () => {},
     stderr: () => {},
   });

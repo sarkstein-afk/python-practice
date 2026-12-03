@@ -59,6 +59,7 @@ aside{
 .grp>h4 em{font-style:normal;color:var(--dim2);font-weight:400}
 .q{
   display:flex;align-items:center;gap:8px;padding:6px 8px;border-radius:7px;cursor:pointer;
+  width:100%;text-align:left;
   font-size:13px;color:var(--dim);line-height:1.35;
 }
 .q:hover{background:var(--panel)}
@@ -130,6 +131,7 @@ details pre{margin:0;font:13px/1.55 var(--mono);white-space:pre-wrap;color:#d7e3
 .btn.primary:hover{filter:brightness(1.1)}
 .btn:disabled{opacity:.45;cursor:not-allowed}
 .btn.ghost{background:transparent}
+.edition-link{text-decoration:none;color:var(--accent)}
 select{
   height:32px;background:var(--panel2);color:var(--text);border:1px solid var(--line);
   border-radius:7px;padding:0 8px;font:inherit;outline:none;

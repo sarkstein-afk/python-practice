@@ -1,0 +1,154 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="练习《Python 程序开发》的 56 道 OBE 编程题，在线写代码、运行评测并查看解析。">
+  <title>Python 刷题 · OBE 56 题</title>
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>🐍</text></svg>">
+  <link rel="stylesheet" href="../style.css?v=16">
+  <link rel="stylesheet" href="../monaco/vs/editor/editor.main.css">
+  <link rel="stylesheet" href="style.css?v=1">
+</head>
+<body data-storage-scope="obe56">
+  <header>
+    <div class="logo">
+      <span class="py-mark" aria-hidden="true">Py</span>
+      <div>Python 刷题<span class="edition-name">OBE 56 题版</span></div>
+    </div>
+    <label class="search">
+      <span aria-hidden="true">⌕</span>
+      <input id="search" type="search" aria-label="搜索题号或题名" placeholder="题号或题名">
+    </label>
+    <select id="diffSel" aria-label="按难度筛选">
+      <option value="0">全部难度</option>
+      <option value="1">★ 1</option>
+      <option value="2">★★ 2</option>
+      <option value="3">★★★ 3</option>
+      <option value="4">★★★★ 4</option>
+    </select>
+    <div class="spacer"></div>
+    <div class="progress">
+      <span id="progTxt">0 / 56 通过</span>
+      <div class="bar" aria-hidden="true"><i id="progBar"></i></div>
+    </div>
+    <a class="btn ghost small edition-link" href="../">完整题库</a>
+    <span class="tag" id="aiMode" style="display:none"></span>
+    <button class="btn ghost small" id="btnChat">助教</button>
+    <button class="btn ghost small" id="btnSettings">AI 设置</button>
+  </header>
+
+  <main>
+    <aside class="bank-nav" aria-label="题单">
+      <div class="filters" id="filters" aria-label="按练习状态筛选">
+        <button class="chip on" data-f="all">全部</button>
+        <button class="chip" data-f="todo">未做</button>
+        <button class="chip" data-f="try">有尝试</button>
+        <button class="chip" data-f="ac">已通过</button>
+        <button class="chip" data-f="fav">收藏</button>
+      </div>
+      <div class="list" id="list"></div>
+    </aside>
+
+    <div class="work">
+      <section class="pane left" aria-label="当前题目">
+        <div class="pane-head">
+          <span class="t">题目</span>
+          <span id="qTitle" hidden></span>
+          <span id="qNo"></span>
+        </div>
+        <div class="doc" id="doc"></div>
+      </section>
+
+      <section class="pane right" aria-label="Python 编辑器">
+        <div class="pane-head">
+          <span class="t">代码</span>
+          <span class="tag">Python 3.12</span>
+          <span class="spacer"></span>
+          <span id="runState" role="status"></span>
+        </div>
+        <div class="editor">
+          <div class="gutter" id="gutter" aria-hidden="true"></div>
+          <textarea id="code" aria-label="Python 代码" spellcheck="false" autocapitalize="off" autocomplete="off"></textarea>
+          <div class="monaco-host" id="monacoHost"></div>
+          <div class="hint">Ctrl+Enter 运行 · Ctrl+Space 补全</div>
+          <div class="ac-pop" id="ac"></div>
+        </div>
+
+        <div class="toolbar">
+          <button class="btn primary" id="btnRun">运行评测</button>
+          <button class="btn" id="btnAI">AI 评审</button>
+          <button class="btn" id="btnReset">重置</button>
+          <button class="btn ghost" id="btnFav">☆ 收藏</button>
+          <label class="chk"><input type="checkbox" id="optAC" checked> 自动补全</label>
+          <span class="acmode" id="acMode"></span>
+          <div class="spacer"></div>
+          <button class="btn ghost" id="btnPrev">上一题</button>
+          <button class="btn ghost" id="btnNext">下一题</button>
+        </div>
+
+        <div class="result">
+          <div class="rh">
+            <button class="tab on" id="tabRun">测试结果</button>
+            <button class="tab" id="tabAI">AI 评审</button>
+            <span id="resSummary" class="sum" role="status">尚未运行</span>
+            <div class="spacer"></div>
+            <label class="chk"><input type="checkbox" id="optLoose" checked> 忽略多余空格</label>
+          </div>
+          <div class="rb" id="resultBody"></div>
+          <div class="rb" id="aiBody" style="display:none"></div>
+        </div>
+      </section>
+    </div>
+  </main>
+
+  <aside class="chat" id="chat" aria-label="DeepSeek 助教">
+    <div class="chat-h">
+      <b>DeepSeek 助教</b>
+      <span class="chat-model" id="chatModel"></span>
+      <button class="chat-x" id="chatClose" aria-label="关闭助教">✕</button>
+    </div>
+    <div class="chat-body" id="chatBody"></div>
+    <div class="chat-opts">
+      <label class="chk"><input type="checkbox" id="chatCtxQ" checked> 带题目</label>
+      <label class="chk"><input type="checkbox" id="chatCtxCode" checked> 带代码</label>
+      <button class="link" id="chatClear">清空</button>
+    </div>
+    <div class="chat-in">
+      <textarea id="chatInput" aria-label="发给助教的消息" placeholder="输入消息，按 Enter 发送"></textarea>
+      <button class="btn primary" id="chatSend">发送</button>
+    </div>
+  </aside>
+
+  <div id="settings" class="modal" role="dialog" aria-labelledby="settingsTitle">
+    <div class="card">
+      <h3 id="settingsTitle">AI 设置</h3>
+      <div id="localBox" class="localbox"></div>
+      <label>API Key<input id="aiKey" type="password" autocomplete="off"></label>
+      <label>接口地址<input id="aiUrl" type="text" value="https://api.deepseek.com/chat/completions"></label>
+      <label>模型
+        <input id="aiModel" type="text" value="deepseek-chat" list="modelList">
+        <datalist id="modelList"></datalist>
+      </label>
+      <div class="row">
+        <button class="btn" id="aiCancel">取消</button>
+        <button class="btn primary" id="aiSave">保存</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="boot" role="status">
+    <div class="box">
+      <div class="spin" aria-hidden="true"></div>
+      <h2>正在加载 Python 运行环境</h2>
+      <p>首次打开会下载运行组件，之后使用浏览器缓存。</p>
+    </div>
+  </div>
+
+  <div class="toast" id="toast" role="status"></div>
+  <script src="../monaco/vs/loader.js"></script>
+  <script src="questions.js?v=1"></script>
+  <script src="tests.js?v=1"></script>
+  <script src="../app.js?v=16"></script>
+</body>
+</html>

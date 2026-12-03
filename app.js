@@ -4,6 +4,9 @@
 (() => {
   "use strict";
 
+  const assetRoot = document.currentScript?.src || document.baseURI;
+  const assetUrl = (path) => new URL(path, assetRoot).href;
+
   const QS = (window.QUESTIONS || []).slice().sort((a, b) => {
     const la = lessonNo(a.lesson), lb = lessonNo(b.lesson);
     return la - lb || a.id - b.id;
@@ -56,7 +59,9 @@
   }
 
   // ---------------- 状态 ----------------
-  const KEY = "pypractice.v1";
+  const scope = document.body.dataset.storageScope;
+  const storagePrefix = scope ? `pypractice.${scope}` : "pypractice";
+  const KEY = `${storagePrefix}.v1`;
   let ST = { code: {}, status: {}, fav: {} };
   try {
     const raw = localStorage.getItem(KEY);
@@ -67,7 +72,7 @@
   };
 
   const IS_LOCAL_HOST = /^(127\.0\.0\.1|localhost)$/.test(location.hostname);
-  const AI_KEY = "pypractice.ai";
+  const AI_KEY = `${storagePrefix}.ai`;
   let AI = { key: "", url: "https://api.deepseek.com/chat/completions", model: "deepseek-chat", local: null };
   try {
     const raw = localStorage.getItem(AI_KEY);
@@ -107,7 +112,8 @@
     if (filter === "nosample" && q.hasSample) return false;
     if (keyword) {
       const k = keyword.toLowerCase();
-      if (!q.name.toLowerCase().includes(k) && !String(q.id).includes(k)) return false;
+      const numberQuery = k.replace(/^#(?=\d)/, "");
+      if (!q.name.toLowerCase().includes(k) && !String(q.id).includes(numberQuery)) return false;
     }
     return true;
   });
@@ -133,7 +139,10 @@
       for (const q of items) {
         const st = ST.status[q.id];
         const stCls = st === "ac" ? " st-ac" : st === "try" ? " st-try" : "";
-        const row = el("div", "q" + stCls + (cur && cur.id === q.id ? " on" : ""));
+        const active = cur?.id === q.id;
+        const row = el("button", "q" + stCls + (active ? " on" : ""));
+        row.type = "button";
+        if (active) row.setAttribute("aria-current", "true");
         row.dataset.id = q.id;
         row.appendChild(el("span", "no", "#" + q.id));
         row.appendChild(el("span", "nm", q.name || "（无标题）"));
@@ -183,10 +192,11 @@
 
     if (cur.hasSample) {
       const b = el("div", "block");
-      b.appendChild(el("h3", null, "样例"));
+      const sampleTitle = cur.sampleTitle || "样例";
+      b.appendChild(el("h3", null, sampleTitle));
       const grid = el("div", "sample");
-      grid.appendChild(sampleBox("样例输入", cur.sampleIn));
-      grid.appendChild(sampleBox("样例输出", cur.sampleOut));
+      grid.appendChild(sampleBox(sampleTitle + "输入", cur.sampleIn));
+      grid.appendChild(sampleBox(sampleTitle + "输出", cur.sampleOut));
       b.appendChild(grid);
       doc.appendChild(b);
     } else {
@@ -759,7 +769,7 @@
 
   function spawn() {
     ready = false;
-    worker = new Worker("runner.js", { type: "module" });
+    worker = new Worker(assetUrl("runner.js?v=2"), { type: "module" });
     worker.onmessage = (e) => {
       const m = e.data || {};
       if (m.type === "ready") {
@@ -965,12 +975,12 @@
       try {
         const out = await runOnce(code, preset.map((t) => t.in), 4000 + preset.length * 1200);
         let pass = 0;
-        let html = `<div class="sect">测试点：${preset.length} 组（题库自带，本地比对）</div>`;
+        let html = `<div class="sect">${preset.length} 组内置测试点 · 浏览器判分</div>`;
         preset.forEach((t, i) => {
-          const r = out.results[i] || { out: "", exc: "" };
+          const r = out.results[i] || { out: "", exc: "运行结果缺失" };
           const isSample = i === 0 && q.hasSample && normText(t.in) === normText(q.sampleIn);
           const s = sameOut(r.out, t.out, q, isSample);
-          const ok = s.ok;
+          const ok = !r.exc && s.ok;
           if (ok) pass += 1;
           let extra = "";
           if (!ok) {
@@ -979,7 +989,8 @@
                      <div><span class="lbl">实际：</span><span class="got">${esc(r.out) || "（无输出）"}</span></div>`;
             if (r.exc) extra += `<div style="margin-top:6px;color:#fca5a5">${esc(r.exc)}</div>`;
           }
-          html += caseHtml(isSample ? `测试点 1（样例）` : `测试点 ${i + 1}`, ok, s.why, extra);
+          const label = isSample ? `测试点 1（${q.sampleTitle || "样例"}）` : `测试点 ${i + 1}`;
+          html += caseHtml(label, ok, r.exc ? "运行异常" : s.why, extra);
         });
         const allOk = pass === preset.length;
         ST.status[q.id] = allOk ? "ac" : "try";
@@ -1348,7 +1359,7 @@ tests 给 2~3 个，必须符合题目输入格式，expected 必须精确（空
     } catch (e) { /* 不是 server.py 起的，忽略 */ }
   }
   // ---------------- DeepSeek 对话 ----------------
-  const CHAT_KEY = "pypractice.chat.v1";
+  const CHAT_KEY = `${storagePrefix}.chat.v1`;
   let chatMsgs = [];
   try { chatMsgs = JSON.parse(localStorage.getItem(CHAT_KEY) || "[]") || []; } catch (e) { chatMsgs = []; }
   let chatBusy = false;
@@ -1470,7 +1481,7 @@ tests 给 2~3 个，必须符合题目输入格式，expected 必须精确（空
         ? `✅ 已连上本机 DeepSeek：<b>${esc(AI.local.model)}</b> @ ${esc(AI.local.base)}<br>Key 由本地服务器提供（${esc(AI.local.keySource || "")}），浏览器里不需要填。`
         : IS_LOCAL_HOST
           ? "💡 未检测到本机服务端预置 Key：可在下方直接填入 API Key 使用，或在项目目录放置 <b>apikey.txt</b> 后重启服务。"
-          : "💡 <b>在线网页版</b>：全部 281 道题的编译评测与代码补全均在浏览器本地运行，无需配置即可直接刷题。<br>如需启用「🤖 AI 评审」与「💬 DeepSeek 助教」，请在下方填入你的 API Key。";
+          : `💡 <b>在线网页版</b>：全部 ${QS.length} 道题的评测与代码补全均在浏览器运行。<br>如需启用 AI 评审和助教，请填写 API Key。`;
     }
     $("#aiKey").value = AI.key || "";
     $("#aiUrl").value = AI.url;
@@ -1509,7 +1520,10 @@ tests 给 2~3 个，必须符合题目输入格式，expected 必须精确（空
     renderDoc();
     loadCode();
     $("#resSummary").textContent = "尚未运行";
-    setResult('<div class="empty">点「运行评测」：先用题目样例跑，再用参考答案做差分测试。</div>');
+    const runHint = window.TESTS?.[id]?.length
+      ? "点击「运行评测」，查看各组测试点的结果。"
+      : "点击「运行评测」，用题目样例和参考答案检查输出。";
+    setResult(`<div class="empty">${runHint}</div>`);
     $("#aiBody").innerHTML = '<div class="empty">点「🤖 AI 评审」，让 AI 读题、看代码、判断对错并给出边界测试点。</div>';
     $("#btnFav").textContent = ST.fav[cur.id] ? "★ 已收藏" : "☆ 收藏";
     showTab("run");
@@ -1677,9 +1691,9 @@ tests 给 2~3 个，必须符合题目输入格式，expected 必须精确（空
   function initMonaco() {
     if (!window.require) { console.warn("[monaco] loader 未加载，继续用 textarea"); return; }
     window.MonacoEnvironment = {
-      getWorkerUrl: () => "monaco/vs/base/worker/workerMain.js",
+      getWorkerUrl: () => assetUrl("monaco/vs/base/worker/workerMain.js"),
     };
-    require.config({ paths: { vs: "monaco/vs" } });
+    require.config({ paths: { vs: assetUrl("monaco/vs") } });
     require(["vs/editor/editor.main"], () => {
       try {
         monaco.editor.defineTheme("obe", {
