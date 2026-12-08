@@ -551,8 +551,8 @@ window.QUESTIONS = [
     "outputSpec": "逆序输出这个数字，注意不要前导0，不能改变正负号",
     "sampleIn": "-58020",
     "sampleOut": "-2085",
-    "answer": "s = input().strip()\nneg = s.startswith('-')\nif neg:\n    s = s[1:]\nr = s[::-1].lstrip('0')\nif r == '':\n    r = '0'\nprint('-' + r if neg else r)",
-    "explain": "先剥掉负号记下符号，把数字部分当字符串倒序（s[::-1]），再用 lstrip('0') 去掉前导零；若全为零则补回 '0'。最后按原符号拼回负号。用字符串比取模法更不容易写错边界（如 -100 → -1）。",
+    "answer": "s = input().strip()\nneg = s.startswith('-')\nif s.startswith(('-', '+')):\n    s = s[1:]\nr = s[::-1].lstrip('0') or '0'\nprint('-' + r if neg and r != '0' else r)",
+    "explain": "先剥掉正负号并记下是否为负数，把数字部分当字符串倒序（s[::-1]），再用 lstrip('0') 去掉前导零；若全为零则补回 '0'，最后按原符号拼回负号（0 不带负号）。\n注意两个常见死循环陷阱：① 若用整数取模去末尾零 while n % 10 == 0: n //= 10，当 n = 0 时条件恒成立会死循环超时，必须先特判 n == 0 或写 while n != 0 and n % 10 == 0；② Python 对负数整除向下取整（-1 // 10 == -1），不能直接对负数写 while n != 0: n //= 10，必须先取 abs(n)。",
     "hasSample": true,
     "refOk": true,
     "refMode": "exact"

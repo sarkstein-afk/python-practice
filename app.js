@@ -769,7 +769,7 @@
 
   function spawn() {
     ready = false;
-    worker = new Worker(assetUrl("runner.js?v=2"), { type: "module" });
+    worker = new Worker(assetUrl("runner.js?v=3"), { type: "module" });
     worker.onmessage = (e) => {
       const m = e.data || {};
       if (m.type === "ready") {
@@ -792,7 +792,26 @@
         if (!mon) acOnJedi(m);
         return;
       }
-      if (m.type === "error") { showBootError(m.message); return; }
+      if (m.type === "case-start") {
+        const p = pending.get(m.id);
+        if (p && p.onCaseStart) p.onCaseStart(m.index);
+        return;
+      }
+      if (m.type === "case-done") {
+        const p = pending.get(m.id);
+        if (p && p.onCaseDone) p.onCaseDone(m.index, m.result);
+        return;
+      }
+      if (m.type === "error") {
+        if (m.id && pending.has(m.id)) {
+          const p = pending.get(m.id);
+          pending.delete(m.id);
+          p.reject(new Error(m.message || "运行环境错误"));
+          return;
+        }
+        showBootError(m.message);
+        return;
+      }
       const p = pending.get(m.id);
       if (p) { pending.delete(m.id); p.resolve(m); }
     };
@@ -809,17 +828,43 @@
     }
   }
 
-  async function runOnce(code, stdins, timeout = 9000) {
+  async function runOnce(code, stdins, timeout = 9000, opts = {}) {
     await waitReady();
+    const perCaseMs = opts.perCaseMs || 3000;
+    const allowPartial = !!opts.allowPartial;
     return new Promise((resolve, reject) => {
       const id = ++seq;
-      const timer = setTimeout(() => {
-        pending.delete(id);
-        try { worker.terminate(); } catch (e) { /* ignore */ }
-        spawn();
-        reject(new Error("TIMEOUT"));
-      }, timeout);
-      pending.set(id, { resolve: (m) => { clearTimeout(timer); resolve(m); } });
+      const partial = [];
+      let activeIndex = 0;
+      let timer = null;
+      const armTimer = (ms) => {
+        clearTimeout(timer);
+        timer = setTimeout(() => {
+          pending.delete(id);
+          try { worker.terminate(); } catch (e) { /* ignore */ }
+          spawn();
+          if (allowPartial) {
+            resolve({ results: partial, timedOut: true, timedOutIndex: activeIndex, perCaseMs });
+          } else {
+            reject(new Error("TIMEOUT"));
+          }
+        }, ms);
+      };
+      // 初始排队等待时间放宽，防止后台 jedi 解压耗时误判为用户代码超时
+      armTimer(Math.max(timeout, 12000));
+      pending.set(id, {
+        onCaseStart: (idx) => {
+          activeIndex = idx;
+          armTimer(perCaseMs);
+          if (opts.onProgress) opts.onProgress(idx, stdins.length);
+        },
+        onCaseDone: (idx, res) => {
+          partial[idx] = res;
+          armTimer(Math.max(perCaseMs, 5000));
+        },
+        resolve: (m) => { clearTimeout(timer); resolve(m); },
+        reject: (err) => { clearTimeout(timer); reject(err); },
+      });
       worker.postMessage({ type: "run", id, code, stdins });
     });
   }
@@ -973,12 +1018,29 @@
       $("#runState").textContent = "运行中…";
       setResult('<div class="empty">正在跑预生成的测试点…</div>');
       try {
-        const out = await runOnce(code, preset.map((t) => t.in), 4000 + preset.length * 1200);
+        const out = await runOnce(code, preset.map((t) => t.in), 4000 + preset.length * 1200, {
+          allowPartial: true,
+          perCaseMs: 3000,
+          onProgress: (idx, total) => { if (live()) $("#runState").textContent = `运行中 (${idx + 1}/${total})…`; },
+        });
         let pass = 0;
         let html = `<div class="sect">${preset.length} 组内置测试点 · 浏览器判分</div>`;
         preset.forEach((t, i) => {
-          const r = out.results[i] || { out: "", exc: "运行结果缺失" };
           const isSample = i === 0 && q.hasSample && normText(t.in) === normText(q.sampleIn);
+          const label = isSample ? `测试点 1（${q.sampleTitle || "样例"}）` : `测试点 ${i + 1}`;
+          if (out.timedOut && i === out.timedOutIndex) {
+            const sec = ((out.perCaseMs || 3000) / 1000).toFixed(1).replace(/\.0$/, "");
+            const extra = `<div><span class="lbl">输入：</span><span class="exp">${esc(t.in.replace(/\n/g, " ⏎ "))}</span></div>
+                           <div><span class="lbl">期望：</span><span class="exp">${esc(t.out)}</span></div>
+                           <div style="margin-top:6px;color:#fca5a5">代码在该组输入下运行超过 ${sec} 秒未结束，疑似陷入死循环（例如输入为 0 或负数时 while 条件恒成立）。运行环境已自动重启，请检查循环终止条件。</div>`;
+            html += caseHtml(label, false, "运行超时（疑似死循环）", extra);
+            return;
+          }
+          if (out.timedOut && i > out.timedOutIndex) {
+            html += caseHtml(label, false, "未执行（前序测试点已超时）", "");
+            return;
+          }
+          const r = out.results[i] || { out: "", exc: "运行结果缺失" };
           const s = sameOut(r.out, t.out, q, isSample);
           const ok = !r.exc && s.ok;
           if (ok) pass += 1;
@@ -989,10 +1051,9 @@
                      <div><span class="lbl">实际：</span><span class="got">${esc(r.out) || "（无输出）"}</span></div>`;
             if (r.exc) extra += `<div style="margin-top:6px;color:#fca5a5">${esc(r.exc)}</div>`;
           }
-          const label = isSample ? `测试点 1（${q.sampleTitle || "样例"}）` : `测试点 ${i + 1}`;
           html += caseHtml(label, ok, r.exc ? "运行异常" : s.why, extra);
         });
-        const allOk = pass === preset.length;
+        const allOk = !out.timedOut && pass === preset.length;
         ST.status[q.id] = allOk ? "ac" : "try";
         save();
         keepVisible(q.id, allOk ? "已通过" : "已记录");
@@ -1000,14 +1061,21 @@
         if (live()) {
           $("#resSummary").innerHTML = allOk
             ? `<span style="color:var(--ok)">通过</span> · ${pass}/${preset.length} 测试点`
-            : `<span style="color:var(--bad)">未通过</span> · ${pass}/${preset.length} 测试点`;
+            : out.timedOut
+              ? `<span style="color:var(--bad)">运行超时</span> · ${pass}/${preset.length} 测试点（测试点 ${out.timedOutIndex + 1} 超时）`
+              : `<span style="color:var(--bad)">未通过</span> · ${pass}/${preset.length} 测试点`;
           setResult(html);
           markMeta();
         }
       } catch (err) {
         if (live()) {
-          $("#resSummary").innerHTML = `<span style="color:var(--bad)">运行失败</span>`;
-          setResult(`<div class="empty" style="color:var(--bad)">${esc(String(err.message || err))}</div>`);
+          if (String(err && err.message) === "TIMEOUT") {
+            $("#resSummary").innerHTML = `<span style="color:var(--bad)">运行超时</span>`;
+            setResult('<div class="empty" style="color:var(--bad)">运行超时，可能是死循环。运行环境已重启，请检查循环终止条件后重试。</div>');
+          } else {
+            $("#resSummary").innerHTML = `<span style="color:var(--bad)">运行失败</span>`;
+            setResult(`<div class="empty" style="color:var(--bad)">${esc(String(err.message || err))}</div>`);
+          }
         }
         if (ST.status[q.id] !== "ac") ST.status[q.id] = "try";
         save(); renderList();

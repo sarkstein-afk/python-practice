@@ -169,18 +169,22 @@ self.onmessage = async (e) => {
   if (msg.type === "run") {
     if (!py) return self.postMessage({ type: "error", id: msg.id, message: "运行环境未就绪" });
     const t0 = performance.now();
+    const stdins = msg.stdins || [""];
     const results = [];
-    for (const stdinText of msg.stdins || [""]) {
+    for (let i = 0; i < stdins.length; i++) {
+      self.postMessage({ type: "case-start", id: msg.id, index: i });
+      await new Promise((r) => setTimeout(r, 0));
       let payload = { out: "", err: "", exc: "" };
       try {
         const fn = py.globals.get("_pyrun");
-        const raw = fn(msg.code || "", stdinText);
+        const raw = fn(msg.code || "", stdins[i]);
         payload = JSON.parse(raw);
         fn.destroy?.();
       } catch (err) {
         payload = { out: "", err: "", exc: String((err && err.message) || err) };
       }
       results.push(payload);
+      self.postMessage({ type: "case-done", id: msg.id, index: i, result: payload });
     }
     self.postMessage({ type: "done", id: msg.id, results, ms: Math.round(performance.now() - t0) });
   }
